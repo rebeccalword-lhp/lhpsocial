@@ -1,6 +1,6 @@
 // LHP Social — Service Worker
 // Caches the app shell so it loads instantly and works offline
-const CACHE_NAME = "lhp-social-v6";
+const CACHE_NAME = "lhp-social-v7";
 // Core files to cache on install
 const CORE_ASSETS = [
   "/",
@@ -31,13 +31,30 @@ self.addEventListener("activate", (event) => {
   // Claim all open clients immediately
   self.clients.claim();
 });
-// ── Fetch: cache-first for core, network-first for everything else ──
+// ── Fetch: network-first for pages, cache-first for assets ──
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   // Only handle GET requests
   if (request.method !== "GET") return;
   // Skip cross-origin requests (analytics, external fonts, etc.)
   if (!request.url.startsWith(self.location.origin)) return;
+  // Pages (index.html): network first, so every visit gets the latest events.
+  // The saved copy is used only when there's no connection.
+  if (request.mode === "navigate" || request.destination === "document") {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request).then((cached) => cached || caches.match("/")))
+    );
+    return;
+  }
+  // Everything else (versioned JS/CSS, images): serve saved copy, refresh in background
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) {
